@@ -1,5 +1,24 @@
 # Repository memory
 
+## Current integration (2026-11-03)
+
+- November upstream target: `1c204b77c916bb16b59aeb765bdca4e0fd180efa`.
+  All four release variants already use the profile architecture; older branch
+  descriptions below are historical. STM32 builds use ststm32 17.1.0,
+  STM32duino 2.6.0 and GCC 12.3. Remove obsolete MINIMUM_PLANNER_SPEED from residuals.
+- DWIN implements dwinInitScreen and the upstream advanced-pause UI contract.
+  pause.cpp now follows upstream with one Creality UI guard extension; configurable
+  purge lengths and paused_for_filament_change replace the old fork pause loop.
+  Knob and host responses both complete Purge More / Resume. Thumbnail progress
+  survives the pause dialog.
+- Marlin's enabled core sensor owns runout and M412. The legacy LCD M25 detector
+  is only compiled without HAS_FILAMENT_SENSOR, preventing pending-M600 overwrite.
+  Upstream timer-based print monitoring (including thermal autostart) is unchanged.
+- Default C13 EEPROM V93 matches 0cdabb7337: 771 bytes, 60 field offsets and
+  128 active serialization calls. check_eeprom_upgrade.py reproduces the ARM
+  comparison using compile_commands.json and pyelftools. Wizard and PLR-menu
+  raw EEPROM regions are unchanged. See docs/upstream-integration-2026-11.md.
+
 This is a point-in-time reference for future work, not a substitute for checking the active branch and current source. Branch refs, hardware configurations, and experiments may change. Facts below were inspected on **2026-10-09** in the working tree at `for_E3V3SE`, commit `4d0510d947` (also `origin/for_E3V3SE`).
 
 ## Repository identity and remotes
@@ -111,3 +130,25 @@ The Makefile/test runner supports `GIT_RESET_HARD`, which can run `git reset --h
 - Checkpoints accumulate small Z changes against the last durable save, use an immutable write snapshot, preserve the resumed SD offset, and distinguish the live segment from the start of its whole G-code command. Standard Stepper and FT_Motion share `capture_block`; this preserves IJ arc centers and M83 extrusion when replaying segmented commands. C13 `/PLR` records grew from 196 to 212 bytes; older checkpoints are rejected.
 - Resume uses absolute recovery moves, restores saved modes/home/workspace offsets, reverses leveling modifiers once, preserves physical Z through M420 and purges at 3 mm/s. Serial logs distinguish command start, live segment, commanded return and counter-derived return. The LCD uses the standard print screen without a thumbnail after recovery.
 - Native tests cover workflow toggles, UI and One Click Print, menu editing/EEPROM fault injection, checkpoint consistency, leveling/fade/offsets, and replay of a spiral hop from the reported cube. On-printer C13 feedback confirms substantially improved recovery; other geometries and the other board/host variants still require hardware coverage. See `docs/power-loss-recovery.md`.
+
+## Legacy input shaping LCD menu (2026-10-28)
+
+- `DWIN_INPUT_SHAPING_MENU` controls the legacy X/Y `M593` shapers. `FT_MOTION` disables it automatically in both configuration and the workflow helper; FT_Motion continues to use `M493`.
+- With FTM off, selecting the LCD menu enables legacy `INPUT_SHAPING_X/Y` in `Configuration_adv.h`, so a workflow-only selection includes functioning shapers. Final conditionals also hide the menu if either legacy axis is unavailable.
+- LCD edits use integer hundredths and the current Stepper frequency/damping setters. Frequency is 0 (off) or a timer-representable value up to 999.99 Hz; damping is bounded to 0..1. M593 and EEPROM save/load share these live values. Menu navigation no longer depends on the hotend count.
+- Native regressions cover manual/workflow feature combinations, menu edits and bounds, Stepper delay/enabled/damping state, ISR restoration and synchronization. Physical resonance tuning still requires printer testing.
+- The Stepper frequency setter now casts only the enabled delay calculation, preserving the integer off sentinel on 32-bit timers instead of converting it through float. Regression coverage includes 16-bit and 32-bit timer types.
+- Visibility regression `test/test_dwin_input_shaping_visibility.py` enters via the real Control and Motion handlers, records the actual label/icon drawing calls, checks viewport bounds and post-draw visibility, and returns from the real submenu. It covers image/text labels, optional jerk/skew rows and menu disabled. The redundant Skew drawing call using a pixel Y as a row was removed. Skew menu measurement variables also have definitions initialized from the configured XY defaults, fixing the existing link failure when its menu is selected.
+
+
+## Release preparation 2026-11-15
+
+- Active variant: `c13_sd`. The two `pure_octoprint` variants are host-only and use M9001 v2; the standard OctoPrint variants retain the legacy protocol and SD support.
+- Completion audio is gated by `DWIN_PRINT_DONE_SOUND`, off by default in SD builds; the persisted LCD switch starts off in every variant. EEPROM serialization stays one byte.
+- Standard thumbnail scratch capacity is 512 runs, with the existing 96-runs-per-row pre-write bounds fix retained.
+- Legacy OctoPrint variants receive the title/pause/idle-cancel fixes without the v2 executor. See `docs/releases/2026-11-15.md` for measurements and hardware checks.
+
+## C13 stock fan PWM restoration (2026-11-20)
+
+- Enable `FAN_SOFT_PWM` when FAN0 exists, replacing the unused `FAN0_SOFT_PWM` and FAN1 guard. This restores the stock C13 part-cooling drive. Keep SOFT_PWM_SCALE 0, dithering off, existing heater/PID settings and all theme sources unchanged. Acoustic improvement needs hardware confirmation.
+- Validation: fresh C13 builds use RAM 22,828 → 22,812 bytes; Flash 241,284 → 239,124 bytes. Active profile, ARM feature guards and unchanged theme/config/heater sources pass. No hardware flashing.
